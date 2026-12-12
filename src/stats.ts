@@ -87,6 +87,21 @@ export async function record(env: Env, h: Hit): Promise<void> {
   }
 }
 
+/** True when /_me was called by a page's own script in a browser: browsers add sec-fetch-site, and HTML-only crawlers never call it. */
+export const fromPage = (site: string | undefined, ua: string) => site === 'same-origin' && !['bot', 'cli'].includes(uaInfo(ua).browser);
+
+/** Marks today's visitor to a tool as a real browser (its page script ran). Never throws. */
+export async function recordReal(env: Env, h: Pick<Hit, 'tool' | 'ip' | 'ua'>): Promise<void> {
+  try {
+    const day = dayOf();
+    await env.DB.prepare('INSERT INTO stats_visitor (day, tool, vh, js) VALUES (?, ?, ?, 1) ON CONFLICT(day, tool, vh) DO UPDATE SET js = 1 WHERE js = 0')
+      .bind(day, h.tool, await visitorHash(h.ip, h.ua, day, env.SESSION_SECRET))
+      .run();
+  } catch (e) {
+    console.error('stats', e);
+  }
+}
+
 /** Per-user request counter (called from the auth gate). */
 export async function userHit(env: Env, userId: string, tool: string): Promise<void> {
   try {
