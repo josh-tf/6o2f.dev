@@ -512,7 +512,7 @@ function chart(daily) {
   const rects = daily
     .map(
       (d, i) =>
-        `<rect class="bar1" x="${x(i) + 1}" y="${y(d.hits)}" width="${Math.max(1, bw - 2)}" height="${Math.max(0, T + h - y(d.hits))}"><title>${d.day}: ${num(d.hits)} requests, ${num(d.visitors)} visitors, ${num(d.errors)} errors</title></rect>${d.errors ? `<rect class="err3" x="${x(i) + 1}" y="${T + h - 3}" width="${Math.max(1, bw - 2)}" height="3"/>` : ''}`,
+        `<rect class="bar1" x="${x(i) + 1}" y="${y(d.hits)}" width="${Math.max(1, bw - 2)}" height="${Math.max(0, T + h - y(d.hits))}"><title>${d.day}: ${num(d.hits)} requests, ${num(d.visitors)} visitors (${num(d.real)} real browsers), ${num(d.errors)} errors</title></rect>${d.errors ? `<rect class="err3" x="${x(i) + 1}" y="${T + h - 3}" width="${Math.max(1, bw - 2)}" height="3"/>` : ''}`,
     )
     .join('');
   const line = `<polyline class="line2" points="${daily.map((d, i) => `${x(i) + bw / 2},${y(Math.min(d.visitors, top))}`).join(' ')}"/>`;
@@ -569,7 +569,8 @@ async function loadStats() {
   $('#kpis').innerHTML =
     [
       ['Requests', num(t.hits), delta(t.hits, p.hits), `${num(Math.round(t.hits / d.days))} per day`],
-      ['Visitors', num(t.visitors), delta(t.visitors, p.visitors), 'unique per day, summed'],
+      ['Visitors', num(t.visitors), delta(t.visitors, p.visitors), 'unique per day, summed; includes hidden bots'],
+      ['Real browsers', num(t.real), delta(t.real, p.real), 'visitors whose browser ran the page script'],
       [
         'Error rate',
         pct(errs, t.hits),
@@ -584,13 +585,13 @@ async function loadStats() {
   $('#chart').innerHTML = t.hits ? chart(d.daily) : '<p class="empty">No traffic recorded yet. Counting started when analytics was deployed.</p>';
   const maxT = Math.max(1, ...d.tools.map((r) => r.hits));
   $('#tooltab tbody').innerHTML =
-    `<tr><th scope="col">Tool</th><th scope="col" class="n">Requests</th><th scope="col"><span class="sr">Share</span></th><th scope="col" class="n">Visitors</th><th scope="col" class="n">Errors</th><th scope="col" class="n">Avg ms</th><th scope="col">Trend</th></tr>` +
+    `<tr><th scope="col">Tool</th><th scope="col" class="n">Requests</th><th scope="col"><span class="sr">Share</span></th><th scope="col" class="n">Visitors</th><th scope="col" class="n">Real browsers</th><th scope="col" class="n">Errors</th><th scope="col" class="n">Avg ms</th><th scope="col">Trend</th></tr>` +
     (!d.tools.length
-      ? '<tr><td colspan="7" class="empty">No data yet.</td></tr>'
+      ? '<tr><td colspan="8" class="empty">No data yet.</td></tr>'
       : d.tools
           .map(
             (r) =>
-              `<tr><th scope="row"><button type="button" class="linkish" data-tool="${esc(r.tool)}" aria-controls="tooldetail">${esc(r.tool)}</button></th><td class="n">${num(r.hits)}</td><td style="width:22%"><span class="tr brow" style="display:block;padding:0"><span class="tr" style="display:block"><i style="width:${(r.hits / maxT) * 100}%"></i></span></span></td><td class="n">${num(r.visitors)}</td><td class="n">${num(r.err4 + r.err5)}</td><td class="n">${num(r.avgMs)}</td><td>${spark(r.series)}</td></tr>`,
+              `<tr><th scope="row"><button type="button" class="linkish" data-tool="${esc(r.tool)}" aria-controls="tooldetail">${esc(r.tool)}</button></th><td class="n">${num(r.hits)}</td><td style="width:22%"><span class="tr brow" style="display:block;padding:0"><span class="tr" style="display:block"><i style="width:${(r.hits / maxT) * 100}%"></i></span></span></td><td class="n">${num(r.visitors)}</td><td class="n">${num(r.real)}</td><td class="n">${num(r.err4 + r.err5)}</td><td class="n">${num(r.avgMs)}</td><td>${spark(r.series)}</td></tr>`,
           )
           .join(''));
   collapse('#tooltab', '#tmore', 12, 'tools');
@@ -686,11 +687,11 @@ $('#csv').addEventListener('click', () => {
   if (!STATS) return;
   const q = (v) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
   const lines = [
-    ['day', 'requests', 'visitors', 'errors'],
-    ...STATS.daily.map((r) => [r.day, r.hits, r.visitors, r.errors]),
+    ['day', 'requests', 'visitors', 'real_browsers', 'errors'],
+    ...STATS.daily.map((r) => [r.day, r.hits, r.visitors, r.real, r.errors]),
     [],
-    ['tool', 'requests', 'visitors', 'errors_4xx', 'errors_5xx', 'avg_ms'],
-    ...STATS.tools.map((r) => [r.tool, r.hits, r.visitors, r.err4, r.err5, r.avgMs]),
+    ['tool', 'requests', 'visitors', 'real_browsers', 'errors_4xx', 'errors_5xx', 'avg_ms'],
+    ...STATS.tools.map((r) => [r.tool, r.hits, r.visitors, r.real, r.err4, r.err5, r.avgMs]),
   ];
   const a = Object.assign(document.createElement('a'), {
     href: URL.createObjectURL(new Blob([lines.map((l) => l.map(q).join(',')).join('\n') + '\n'], { type: 'text/csv' })),

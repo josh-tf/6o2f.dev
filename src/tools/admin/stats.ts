@@ -17,23 +17,28 @@ export async function overview(db: D1Database, days: number) {
     prevFrom = addDays(from, -days);
   const [daily, visitors, tools, toolVisitors, series, dims, paths, prev, prevV] = await Promise.all([
     all(db, 'SELECT day, SUM(hits) hits, SUM(err4) err4, SUM(err5) err5, SUM(ms) ms FROM stats_daily WHERE day >= ? GROUP BY day', from),
-    all(db, 'SELECT day, COUNT(DISTINCT vh) v FROM stats_visitor WHERE day >= ? GROUP BY day', from),
+    all(db, 'SELECT day, COUNT(DISTINCT vh) v, COUNT(DISTINCT CASE WHEN js = 1 THEN vh END) r FROM stats_visitor WHERE day >= ? GROUP BY day', from),
     all(db, 'SELECT tool, SUM(hits) hits, SUM(err4) err4, SUM(err5) err5, SUM(ms) ms FROM stats_daily WHERE day >= ? GROUP BY tool ORDER BY hits DESC', from),
-    all(db, 'SELECT tool, COUNT(*) v FROM stats_visitor WHERE day >= ? GROUP BY tool', from),
+    all(db, 'SELECT tool, COUNT(*) v, SUM(js) r FROM stats_visitor WHERE day >= ? GROUP BY tool', from),
     all(db, 'SELECT tool, day, hits FROM stats_daily WHERE day >= ?', from),
     all(db, 'SELECT kind, key, SUM(n) n FROM stats_dim WHERE day >= ? GROUP BY kind, key ORDER BY n DESC', from),
     all(db, 'SELECT tool, path, SUM(n) n FROM stats_path WHERE day >= ? GROUP BY tool, path ORDER BY n DESC LIMIT 25', from),
     // The same span just before, for "vs previous period".
     all(db, 'SELECT SUM(hits) hits, SUM(err4) err4, SUM(err5) err5, SUM(ms) ms FROM stats_daily WHERE day >= ? AND day < ?', prevFrom, from),
-    all(db, 'SELECT day, COUNT(DISTINCT vh) v FROM stats_visitor WHERE day >= ? AND day < ? GROUP BY day', prevFrom, from),
+    all(
+      db,
+      'SELECT day, COUNT(DISTINCT vh) v, COUNT(DISTINCT CASE WHEN js = 1 THEN vh END) r FROM stats_visitor WHERE day >= ? AND day < ? GROUP BY day',
+      prevFrom,
+      from,
+    ),
   ]);
   const p = prev[0] ?? {};
   const dayList = Array.from({ length: days }, (_, i) => addDays(from, i));
   const dmap = new Map(daily.map((r) => [r.day, r])),
-    vmap = new Map(visitors.map((r) => [r.day, r.v]));
+    vmap = new Map(visitors.map((r) => [r.day, r]));
   const sum = (k: string) => daily.reduce((a, r) => a + (r[k] ?? 0), 0);
   const hits = sum('hits');
-  const vv = new Map(toolVisitors.map((r) => [r.tool, r.v]));
+  const vv = new Map(toolVisitors.map((r) => [r.tool, r]));
   const byTool = new Map<string, Map<string, number>>();
   for (const r of series) (byTool.get(r.tool) ?? byTool.set(r.tool, new Map()).get(r.tool)!).set(r.day, r.hits);
   return {
@@ -42,7 +47,8 @@ export async function overview(db: D1Database, days: number) {
     to,
     totals: {
       hits,
-      visitors: [...vmap.values()].reduce((a, b) => a + b, 0),
+      visitors: visitors.reduce((a, r) => a + r.v, 0),
+      real: visitors.reduce((a, r) => a + r.r, 0),
       err4: sum('err4'),
       err5: sum('err5'),
       avgMs: hits ? Math.round(sum('ms') / hits) : 0,
@@ -51,6 +57,7 @@ export async function overview(db: D1Database, days: number) {
     prev: {
       hits: p.hits ?? 0,
       visitors: prevV.length ? prevV.reduce((a, r) => a + r.v, 0) : null,
+      real: prevV.reduce((a, r) => a + r.r, 0) || null, // null before counting started (migration 0016)
       err4: p.err4 ?? 0,
       err5: p.err5 ?? 0,
       avgMs: p.hits ? Math.round(p.ms / p.hits) : 0,
@@ -58,13 +65,15 @@ export async function overview(db: D1Database, days: number) {
     daily: dayList.map((d) => ({
       day: d,
       hits: dmap.get(d)?.hits ?? 0,
-      visitors: vmap.get(d) ?? 0,
+      visitors: vmap.get(d)?.v ?? 0,
+      real: vmap.get(d)?.r ?? 0,
       errors: (dmap.get(d)?.err4 ?? 0) + (dmap.get(d)?.err5 ?? 0),
     })),
     tools: tools.map((t) => ({
       tool: t.tool,
       hits: t.hits,
-      visitors: vv.get(t.tool) ?? 0,
+      visitors: vv.get(t.tool)?.v ?? 0,
+      real: vv.get(t.tool)?.r ?? 0,
       err4: t.err4,
       err5: t.err5,
       avgMs: t.hits ? Math.round(t.ms / t.hits) : 0,
@@ -118,11 +127,11 @@ export async function toolDetail(db: D1Database, tool: string, days: number) {
     from = addDays(to, -(days - 1));
   const [daily, visitors, paths] = await Promise.all([
     all(db, 'SELECT day, hits, err4, err5, ms FROM stats_daily WHERE tool = ? AND day >= ?', tool, from),
-    all(db, 'SELECT day, COUNT(*) v FROM stats_visitor WHERE tool = ? AND day >= ? GROUP BY day', tool, from),
+    all(db, 'SELECT day, COUNT(*) v, SUM(js) r FROM stats_visitor WHERE tool = ? AND day >= ? GROUP BY day', tool, from),
     all(db, 'SELECT path, SUM(n) n, SUM(e4) e4, SUM(e5) e5 FROM stats_path WHERE tool = ? AND day >= ? GROUP BY path ORDER BY n DESC LIMIT 30', tool, from),
   ]);
   const dmap = new Map(daily.map((r) => [r.day, r])),
-    vmap = new Map(visitors.map((r) => [r.day, r.v]));
+    vmap = new Map(visitors.map((r) => [r.day, r]));
   return {
     tool,
     days,
@@ -133,7 +142,8 @@ export async function toolDetail(db: D1Database, tool: string, days: number) {
       return {
         day: d,
         hits: r?.hits ?? 0,
-        visitors: vmap.get(d) ?? 0,
+        visitors: vmap.get(d)?.v ?? 0,
+        real: vmap.get(d)?.r ?? 0,
         errors: (r?.err4 ?? 0) + (r?.err5 ?? 0),
         avgMs: r?.hits ? Math.round(r.ms / r.hits) : 0,
       };

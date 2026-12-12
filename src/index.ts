@@ -11,7 +11,7 @@ import { settings, type ToolState } from './settings.ts';
 import { botEvent, flag, holdFor, isFlagged, isTrap, MAZE, maze, mazeFormat, trapLink } from './guard.ts';
 import { sweepDrop } from './tools/drop/index.ts';
 import { runUptime } from './tools/uptime/index.ts';
-import { dayOf, pruneStats, record } from './stats.ts';
+import { dayOf, fromPage, pruneStats, record, recordReal } from './stats.ts';
 import { receive, sweep } from './tools/mail/index.ts';
 
 export { HookInbox } from './tools/hook/inbox.ts';
@@ -106,6 +106,11 @@ root.use('*', async (c, next) => {
   const host = (c.env.DEV && c.req.header('x-host')) || new URL(c.req.url).hostname;
   const tool = host === c.env.DOMAIN ? 'launcher' : host.endsWith(`.${c.env.DOMAIN}`) ? host.slice(0, -c.env.DOMAIN.length - 1) : '';
   const path = new URL(c.req.url).pathname;
+  const ip = c.req.header('cf-connecting-ip') ?? '',
+    ua = c.req.header('user-agent') ?? '';
+  // Every page's top bar calls /_me, so that call marks the visitor as a real browser. It isn't counted as a request.
+  if (path === '/_me' && !c.get('bot') && (tool === 'launcher' || byName.has(tool)) && fromPage(c.req.header('sec-fetch-site'), ua))
+    c.executionCtx.waitUntil(recordReal(c.env, { tool, ip, ua }));
   // 404s are not recorded: junk paths would otherwise each cost D1 writes (and stats_path rows).
   if (
     c.get('bot') ||
@@ -123,8 +128,8 @@ root.use('*', async (c, next) => {
       status: c.res.status,
       ms: Date.now() - t0,
       accept: c.req.header('accept') ?? '',
-      ip: c.req.header('cf-connecting-ip') ?? '',
-      ua: c.req.header('user-agent') ?? '',
+      ip,
+      ua,
       country: (c.req.raw.cf?.country as string) ?? '',
     }),
   );
