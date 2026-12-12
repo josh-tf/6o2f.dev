@@ -100,7 +100,7 @@ app.get('/api/bots', async (c) => {
     q('SELECT * FROM bot_log ORDER BY id DESC LIMIT 200'),
     q('SELECT kind, COUNT(*) n FROM bot_log WHERE at >= ? GROUP BY kind', since),
     q("SELECT day, SUM(n) n FROM stats_dim WHERE kind = 'trap' AND day >= ? GROUP BY day", sinceDay),
-    // Logged events per day and kind (the log keeps each IP's first 50 a day), plus distinct IPs per day.
+    // Logged events per day and kind (the log keeps each IP's first 10 a day), plus distinct IPs per day.
     q("SELECT date(at / 1000, 'unixepoch') day, kind, COUNT(*) n, COUNT(DISTINCT ip) ips FROM bot_log WHERE at >= ? GROUP BY day, kind", since),
     q("SELECT COALESCE(NULLIF(country, ''), '??') key, COUNT(*) n FROM bot_ips WHERE last_at >= ? GROUP BY key ORDER BY n DESC LIMIT 12", since),
     q('SELECT COALESCE(SUM(bytes), 0) bytes, COALESCE(SUM(words), 0) words, COALESCE(SUM(held_ms), 0) held FROM bot_ips WHERE last_at >= ?', since),
