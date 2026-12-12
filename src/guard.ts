@@ -251,7 +251,7 @@ export type BotEvent = {
   fmt: Fmt | null;
   held: number;
 };
-const LOG_PER_DAY = 50;
+const LOG_PER_DAY = 10; // was 50: each row costs several D1 row writes (itself, two indexes, the prune)
 /** One counter upsert per bot request (with what it cost the bot: bytes, words and time held when it got a document; a
  * 403 otherwise), plus a log row (with the format and hold, for the admin inspector) for the first LOG_PER_DAY requests of the IP each UTC day. */
 export async function botEvent(env: Env, e: BotEvent) {
